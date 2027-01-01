@@ -1,4 +1,5 @@
 import os
+import json
 import bpy
 import ntpath
 
@@ -1652,6 +1653,11 @@ def import_scene(context, filepath, fullbright_materials, use_light_radius, rot_
         random_color_gen = RandomColorGenerator() # generates a random sequence of colors
 
     material_list = []
+    material_cache = {
+        material["cb_b3d_material_key"]: material
+        for material in bpy.data.materials
+        if "cb_b3d_material_key" in material
+    }
     texture_count = 0
 
     has_skeleton = False
@@ -1667,6 +1673,20 @@ def import_scene(context, filepath, fullbright_materials, use_light_radius, rot_
 
     if material_dict is not None:
         for material_dict in data["materials"]:
+            # Match the brush settings and texture contents, rather than texture IDs
+            # or names alone. Different lightmaps and mappings must stay separate.
+            material_key = json.dumps({
+                "settings": {key: value for key, value in material_dict.items() if key not in {"name", "tids"}},
+                "textures": [texture_dict[tid] if 0 <= tid < texture_count else None for tid in material_dict["tids"]],
+                "material_type": material_type_enum.value,
+                "fullbright": fullbright_materials,
+                "game_path": str(game_path),
+                "local_asset_path": local_asset_path,
+            }, sort_keys=True)
+            if material_key in material_cache:
+                material_list.append(material_cache[material_key])
+                continue
+
             material = bpy.data.materials.new(material_dict["name"])
             material.diffuse_color = random_color_gen.next()
 
@@ -1829,6 +1849,8 @@ def import_scene(context, filepath, fullbright_materials, use_light_radius, rot_
                                 mapping_node.inputs["Scale"].default_value = (sx, sy, 1)
                                 mapping_node.inputs["Rotation"].default_value = (radians(rx), 0, 0)
 
+            material["cb_b3d_material_key"] = material_key
+            material_cache[material_key] = material
             material_list.append(material)
 
     strips = []

@@ -1,4 +1,5 @@
 import os
+import json
 import bpy
 import ntpath
 
@@ -19,9 +20,35 @@ from .common_functions import (RandomColorGenerator,
                                SHADER_NODE_NAMES)
 
 def generate_materials(materials_dict, random_color_gen, mesh, is_simple, ob_data, local_asset_path, error_log, material_type_enum, material_list=None):
+    material_cache = {
+        material["cb_x_material_key"]: material
+        for material in bpy.data.materials
+        if "cb_x_material_key" in material
+    }
+    game_path = bpy.context.preferences.addons[__package__].preferences.game_path
     for material_idx, material_dict in enumerate(materials_dict):
+        # A mesh can repeat a material definition instead of referencing a shared one.
+        # Ignore its source name, but preserve differences in shading and textures.
+        material_key = json.dumps({
+            "settings": {key: value for key, value in material_dict.items() if key != "name"},
+            "material_type": material_type_enum.value,
+            "game_path": str(game_path),
+            "local_asset_path": local_asset_path,
+        }, sort_keys=True)
+        if material_key in material_cache:
+            material = material_cache[material_key]
+            if mesh is not None:
+                mesh.materials.append(material)
+            if is_simple:
+                ob_data.materials.append(material)
+            if material_list is not None:
+                material_list.append(material)
+            continue
+
         material_name = ""
-        if material_dict["name"] is None:
+        if material_dict["texture"]:
+            material_name = ntpath.basename(material_dict["texture"])
+        elif material_dict["name"] is None:
             material_name = "materIal_%s" % material_idx
         else:
             material_name = material_dict["name"]
@@ -126,6 +153,8 @@ def generate_materials(materials_dict, random_color_gen, mesh, is_simple, ob_dat
             if material_dict["texture"] is not None:
                 error_log.add('Failed to retrive "%s"' % material_dict["texture"])
 
+        material["cb_x_material_key"] = material_key
+        material_cache[material_key] = material
         if material_list is not None:
             material_list.append(material)
 
